@@ -1,0 +1,93 @@
+type Category {
+    categoryId: ID!
+    categoryName: String!
+    icon: String
+    products: [Product!]!
+    productCount: Int!
+}
+
+type Product {
+    productId: ID!
+    productName: String!
+    price: Float!
+    quantity: Int!
+    description: String
+    images: String
+    discount: Float
+    status: Int
+    createDate: String
+    category: Category
+}
+
+type CategoryPage {
+    content: [Category!]!
+    page: Int!
+    size: Int!
+    totalElements: Int!
+    totalPages: Int!
+    first: Boolean!
+    last: Boolean!
+}
+
+type ProductPage {
+    content: [Product!]!
+    page: Int!
+    size: Int!
+    totalElements: Int!
+    totalPages: Int!
+    first: Boolean!
+    last: Boolean!
+}
+
+input CategoryInput {
+    categoryName: String!
+    icon: String
+}
+
+input ProductInput {
+    productName: String!
+    price: Float!
+    quantity: Int!
+    description: String
+    images: String
+    discount: Float
+    status: Int
+    categoryId: ID!
+}
+
+type Query {
+    # Home: Tất cả Product có price từ thấp đến cao
+    productsOrderByPriceAsc: [Product!]!
+
+    # Home: Lấy tất cả Product của 01 Category
+    productsByCategory(categoryId: ID!): [Product!]!
+
+    # Category: Danh sách, chi tiết, tìm kiếm + phân trang
+    categories: [Category!]!
+    categoryById(id: ID!): Category
+    categoriesPage(keyword: String, page: Int = 0, size: Int = 5): CategoryPage!
+
+    # Product: Danh sách, chi tiết, tìm kiếm + lọc category + phân trang
+    products: [Product!]!
+    productById(id: ID!): Product
+    productsPage(
+        keyword: String
+        categoryId: ID
+        page: Int = 0
+        size: Int = 5
+        sortBy: String = "productId"
+        sortDir: String = "desc"
+    ): ProductPage!
+}
+
+type Mutation {
+    # CRUD Category
+    createCategory(input: CategoryInput!): Category!
+    updateCategory(id: ID!, input: CategoryInput!): Category!
+    deleteCategory(id: ID!): Boolean!
+
+    # CRUD Product
+    createProduct(input: ProductInput!): Product!
+    updateProduct(id: ID!, input: ProductInput!): Product!
+    deleteProduct(id: ID!): Boolean!
+}

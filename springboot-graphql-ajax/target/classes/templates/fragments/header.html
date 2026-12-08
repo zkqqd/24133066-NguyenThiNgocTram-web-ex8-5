@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="vi" xmlns:th="http://www.thymeleaf.org">
+<body>
+<header th:fragment="header">
+    <nav class="navbar navbar-expand-lg navbar-dark myshop-navbar shadow-sm">
+        <div class="container-fluid px-4">
+            <a class="navbar-brand fw-bold d-flex align-items-center gap-2" th:href="@{/}">
+                <i class="bi bi-diagram-3-fill"></i>
+                <span>MyShop GraphQL</span>
+            </a>
+
+            <button class="navbar-toggler" type="button" data-bs-toggle="collapse"
+                    data-bs-target="#myshopNavbar">
+                <span class="navbar-toggler-icon"></span>
+            </button>
+
+            <div class="collapse navbar-collapse" id="myshopNavbar">
+                <ul class="navbar-nav me-auto mb-2 mb-lg-0 ms-3 gap-2">
+                    <li class="nav-item">
+                        <a class="nav-link"
+                           th:classappend="${activeMenu == 'home'} ? 'active fw-semibold'"
+                           th:href="@{/}">Home</a>
+                    </li>
+                    <li class="nav-item">
+                        <a class="nav-link"
+                           th:classappend="${activeMenu == 'products'} ? 'active fw-semibold'"
+                           th:href="@{/products}">Products (CRUD)</a>
+                    </li>
+                    <li class="nav-item">
+                        <a class="nav-link"
+                           th:classappend="${activeMenu == 'categories'} ? 'active fw-semibold'"
+                           th:href="@{/categories}">Categories (CRUD)</a>
+                    </li>
+                </ul>
+
+                <a class="btn btn-sm btn-outline-light" th:href="@{/graphiql}" target="_blank">
+                    <i class="bi bi-play-circle me-1"></i> Mở GraphiQL
+                </a>
+            </div>
+        </div>
+    </nav>
+</header>
+</body>
+</html>

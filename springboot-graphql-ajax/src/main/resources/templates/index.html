@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="vi"
+      xmlns:th="http://www.thymeleaf.org"
+      xmlns:layout="http://www.ultraq.net.nz/thymeleaf/layout"
+      layout:decorate="~{layouts/layout}">
+<head>
+    <title>Home</title>
+</head>
+<body>
+<section layout:fragment="content">
+
+    <div id="homeAlert"></div>
+
+    <!-- ================================================================= -->
+    <!-- PHẦN 1: TẤT CẢ PRODUCT CÓ PRICE TỪ THẤP ĐẾN CAO (GraphQL + AJAX)  -->
+    <!-- ================================================================= -->
+    <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+        <div>
+            <h4 class="fw-bold text-primary mb-1">
+                <i class="bi bi-sort-numeric-down me-2"></i>Tất cả sản phẩm (Giá từ thấp đến cao)
+            </h4>
+            <small class="text-muted">
+                Dữ liệu render bằng AJAX từ GraphQL query <code>productsOrderByPriceAsc</code>
+            </small>
+        </div>
+        <button id="btnReloadAll" class="btn btn-sm btn-outline-primary">
+            <i class="bi bi-arrow-clockwise me-1"></i> Tải lại
+        </button>
+    </div>
+
+    <div class="table-responsive mb-5">
+        <table class="table table-bordered table-hover align-middle">
+            <thead class="table-primary">
+            <tr>
+                <th style="width: 70px;">ID</th>
+                <th style="width: 80px;">Ảnh</th>
+                <th>Tên sản phẩm</th>
+                <th>Danh mục</th>
+                <th class="text-end">Giá (Thấp → Cao)</th>
+                <th class="text-center">Số lượng</th>
+                <th>Mô tả</th>
+            </tr>
+            </thead>
+            <tbody id="allProductsPriceAscBody">
+            <tr>
+                <td colspan="7" class="text-center text-muted py-4">Đang tải dữ liệu từ GraphQL...</td>
+            </tr>
+            </tbody>
+        </table>
+    </div>
+
+    <hr class="my-4">
+
+    <!-- ================================================================= -->
+    <!-- PHẦN 2: LẤY TẤT CẢ PRODUCT CỦA 01 CATEGORY (GraphQL + AJAX)       -->
+    <!-- ================================================================= -->
+    <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+        <div>
+            <h4 class="fw-bold text-success mb-1">
+                <i class="bi bi-funnel-fill me-2"></i>Lấy tất cả sản phẩm theo 01 Category
+            </h4>
+            <small class="text-muted">
+                Dữ liệu render bằng AJAX từ GraphQL query <code>productsByCategory(categoryId)</code>
+            </small>
+        </div>
+        <div class="d-flex align-items-center gap-2">
+            <label for="homeCategorySelect" class="form-label mb-0 fw-semibold">Chọn Category:</label>
+            <select id="homeCategorySelect" class="form-select form-select-sm" style="min-width: 220px;">
+                <option value="">-- Đang tải danh mục --</option>
+            </select>
+        </div>
+    </div>
+
+    <!-- Nút chọn nhanh từng Category -->
+    <div id="homeCategoryPills" class="d-flex flex-wrap gap-2 mb-3"></div>
+
+    <!-- Kết quả Product của Category đang chọn -->
+    <div id="categoryProductsSummary" class="mb-2 text-muted small"></div>
+    <div id="categoryProductsGrid" class="row g-3">
+        <div class="col-12 text-center text-muted py-4">Chọn một danh mục để xem sản phẩm...</div>
+    </div>
+
+</section>
+
+<th:block layout:fragment="scripts">
+<script>
+    const QUERY_PRODUCTS_PRICE_ASC = `
+        query {
+            productsOrderByPriceAsc {
+                productId
+                productName
+                price
+                quantity
+                description
+                images
+                discount
+                category {
+                    categoryId
+                    categoryName
+                }
+            }
+        }
+    `;
+
+    const QUERY_ALL_CATEGORIES = `
+        query {
+            categories {
+                categoryId
+                categoryName
+                icon
+                productCount
+            }
+        }
+    `;
+
+    const QUERY_PRODUCTS_BY_CATEGORY = `
+        query ($categoryId: ID!) {
+            productsByCategory(categoryId: $categoryId) {
+                productId
+                productName
+                price
+                quantity
+                description
+                images
+                discount
+                category {
+                    categoryId
+                    categoryName
+                }
+            }
+        }
+    `;
+
+    let homeCategories = [];
+    let selectedCategoryId = null;
+
+    async function loadProductsOrderByPriceAsc() {
+        const $tbody = $('#allProductsPriceAscBody');
+        $tbody.html('<tr><td colspan="7" class="text-center text-muted py-3">Đang tải...</td></tr>');
+        try {
+            const data = await graphqlRequest(QUERY_PRODUCTS_PRICE_ASC);
+            const list = data.productsOrderByPriceAsc || [];
+
+            if (list.length === 0) {
+                $tbody.html('<tr><td colspan="7" class="text-center text-muted py-3">Chưa có sản phẩm nào.</td></tr>');
+                return;
+            }
+
+            const rows = list.map(p => `
+                <tr>
+                    <td>${p.productId}</td>
+                    <td class="text-center">${renderMediaThumb(p.images, 'bi-box-seam', 50)}</td>
+                    <td class="fw-semibold">${escapeHtml(p.productName)}</td>
+                    <td><span class="badge bg-info text-dark">${escapeHtml(p.category?.categoryName || 'N/A')}</span></td>
+                    <td class="text-end fw-bold text-danger">${formatPrice(p.price)}</td>
+                    <td class="text-center">${p.quantity}</td>
+                    <td class="text-muted small">${escapeHtml(p.description || '')}</td>
+                </tr>
+            `).join('');
+
+            $tbody.html(rows);
+        } catch (err) {
+            showAlert('#homeAlert', 'danger', err.message);
+            $tbody.html('<tr><td colspan="7" class="text-center text-danger py-3">Lỗi tải dữ liệu.</td></tr>');
+        }
+    }
+
+    async function loadHomeCategories() {
+        try {
+            const data = await graphqlRequest(QUERY_ALL_CATEGORIES);
+            homeCategories = data.categories || [];
+
+            const $select = $('#homeCategorySelect');
+            const $pills = $('#homeCategoryPills');
+            $select.empty();
+            $pills.empty();
+
+            if (homeCategories.length === 0) {
+                $select.append('<option value="">Chưa có danh mục</option>');
+                $('#categoryProductsGrid').html('<div class="col-12 text-muted">Chưa có danh mục nào.</div>');
+                return;
+            }
+
+            homeCategories.forEach((c) => {
+                $select.append(`<option value="${c.categoryId}">${escapeHtml(c.categoryName)} (${c.productCount})</option>`);
+                const $btn = $(`
+                    <button type="button" class="btn btn-sm btn-outline-success cat-pill-btn" data-id="${c.categoryId}">
+                        <i class="bi ${escapeHtml(c.icon && c.icon.startsWith('bi-') ? c.icon : 'bi-tag')} me-1"></i>
+                        ${escapeHtml(c.categoryName)}
+                        <span class="badge bg-success ms-1">${c.productCount}</span>
+                    </button>
+                `);
+                $btn.on('click', () => selectHomeCategory(c.categoryId));
+                $pills.append($btn);
+            });
+
+            // Tự động chọn Category đầu tiên khi mở trang Home
+            selectHomeCategory(homeCategories[0].categoryId);
+        } catch (err) {
+            showAlert('#homeAlert', 'danger', err.message);
+        }
+    }
+
+    async function selectHomeCategory(categoryId) {
+        if (!categoryId) return;
+        selectedCategoryId = String(categoryId);
+
+        $('#homeCategorySelect').val(selectedCategoryId);
+        $('.cat-pill-btn').removeClass('btn-success text-white').addClass('btn-outline-success');
+        $(`.cat-pill-btn[data-id="${selectedCategoryId}"]`).removeClass('btn-outline-success').addClass('btn-success text-white');
+
+        const $grid = $('#categoryProductsGrid');
+        $grid.html('<div class="col-12 text-center text-muted py-3">Đang tải sản phẩm của danh mục...</div>');
+
+        try {
+            const data = await graphqlRequest(QUERY_PRODUCTS_BY_CATEGORY, { categoryId: selectedCategoryId });
+            const list = data.productsByCategory || [];
+            const cat = homeCategories.find(c => String(c.categoryId) === selectedCategoryId);
+            const catName = cat ? cat.categoryName : ('#' + selectedCategoryId);
+
+            $('#categoryProductsSummary').html(
+                `Đang hiển thị <strong>${list.length}</strong> sản phẩm thuộc danh mục <strong>${escapeHtml(catName)}</strong>:`
+            );
+
+            if (list.length === 0) {
+                $grid.html('<div class="col-12"><div class="alert alert-warning mb-0">Danh mục này chưa có sản phẩm nào.</div></div>');
+                return;
+            }
+
+            const cards = list.map(p => `
+                <div class="col-sm-6 col-lg-4">
+                    <div class="card h-100 shadow-sm product-card border">
+                        <div class="card-body d-flex gap-3">
+                            <div>${renderMediaThumb(p.images, 'bi-box-seam', 72)}</div>
+                            <div class="flex-grow-1">
+                                <h6 class="card-title fw-bold mb-1">${escapeHtml(p.productName)}</h6>
+                                <div class="text-danger fw-bold mb-1">${formatPrice(p.price)}</div>
+                                <div class="small text-muted mb-1">
+                                    SL: <strong>${p.quantity}</strong>
+                                    ${p.discount > 0 ? `<span class="badge bg-warning text-dark ms-1">-${p.discount}%</span>` : ''}
+                                </div>
+                                <p class="card-text small text-secondary mb-0">${escapeHtml(p.description || '')}</p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            `).join('');
+
+            $grid.html(cards);
+        } catch (err) {
+            showAlert('#homeAlert', 'danger', err.message);
+            $grid.html('<div class="col-12 text-danger">Không thể tải sản phẩm của danh mục.</div>');
+        }
+    }
+
+    $(function () {
+        loadProductsOrderByPriceAsc();
+        loadHomeCategories();
+
+        $('#btnReloadAll').on('click', () => {
+            loadProductsOrderByPriceAsc();
+            loadHomeCategories();
+        });
+
+        $('#homeCategorySelect').on('change', function () {
+            selectHomeCategory($(this).val());
+        });
+    });
+</script>
+</th:block>
+</body>
+</html>

@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="vi"
+      xmlns:th="http://www.thymeleaf.org"
+      xmlns:layout="http://www.ultraq.net.nz/thymeleaf/layout"
+      layout:decorate="~{layouts/layout}">
+<head>
+    <title>Quản lý Category</title>
+</head>
+<body>
+<section layout:fragment="content">
+
+    <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+        <div>
+            <h3 class="fw-bold text-primary mb-0">Quản lý Category (GraphQL + AJAX)</h3>
+            <small class="text-muted">CRUD, tìm kiếm và phân trang qua endpoint <code>/graphql</code></small>
+        </div>
+        <button id="btnAddCategory" class="btn btn-primary">
+            <i class="bi bi-plus-circle me-1"></i> Thêm Category
+        </button>
+    </div>
+
+    <div id="catAlert"></div>
+
+    <!-- SEARCH + PAGE SIZE -->
+    <form id="catSearchForm" class="row g-2 mb-3">
+        <div class="col-md-6">
+            <input type="text" id="catKeyword" class="form-control" placeholder="Tìm theo tên danh mục...">
+        </div>
+        <div class="col-md-2">
+            <select id="catSize" class="form-select">
+                <option value="5" selected>5 / trang</option>
+                <option value="10">10 / trang</option>
+                <option value="20">20 / trang</option>
+            </select>
+        </div>
+        <div class="col-md-4 d-flex gap-2">
+            <button type="submit" class="btn btn-success">
+                <i class="bi bi-search me-1"></i> Tìm kiếm
+            </button>
+            <button type="button" id="btnCatReset" class="btn btn-outline-secondary">Làm mới</button>
+        </div>
+    </form>
+
+    <!-- TABLE -->
+    <div class="table-responsive">
+        <table class="table table-bordered table-hover align-middle">
+            <thead class="table-dark">
+            <tr>
+                <th style="width: 80px;">ID</th>
+                <th style="width: 90px;">Icon</th>
+                <th>Tên danh mục</th>
+                <th style="width: 140px;" class="text-center">Số sản phẩm</th>
+                <th style="width: 170px;" class="text-center">Thao tác</th>
+            </tr>
+            </thead>
+            <tbody id="catTableBody">
+            <tr><td colspan="5" class="text-center text-muted py-4">Đang tải...</td></tr>
+            </tbody>
+        </table>
+    </div>
+
+    <!-- PAGINATION -->
+    <div class="d-flex flex-wrap justify-content-between align-items-center mt-3 gap-2">
+        <div id="catPageInfo" class="text-muted small"></div>
+        <nav id="catPagination"></nav>
+    </div>
+
+    <!-- MODAL CREATE / EDIT CATEGORY -->
+    <div class="modal fade" id="categoryModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog">
+            <form id="categoryForm" class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title" id="categoryModalTitle">Thêm Category</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <input type="hidden" id="formCatId">
+
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold">Tên danh mục <span class="text-danger">*</span></label>
+                        <input type="text" id="formCatName" class="form-control" required maxlength="255">
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold">Icon (tên file / URL / class Bootstrap Icon)</label>
+                        <input type="text" id="formCatIcon" class="form-control" placeholder="Ví dụ: bi-laptop hoặc upload file bên dưới">
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label">Hoặc tải lên file ảnh icon</label>
+                        <input type="file" id="formCatIconFile" class="form-control" accept="image/*">
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Đóng</button>
+                    <button type="submit" class="btn btn-primary">Lưu</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+</section>
+
+<th:block layout:fragment="scripts">
+<script>
+    const QUERY_CATEGORIES_PAGE = `
+        query ($keyword: String, $page: Int, $size: Int) {
+            categoriesPage(keyword: $keyword, page: $page, size: $size) {
+                content {
+                    categoryId
+                    categoryName
+                    icon
+                    productCount
+                }
+                page
+                size
+                totalElements
+                totalPages
+                first
+                last
+            }
+        }
+    `;
+
+    const MUTATION_CREATE_CATEGORY = `
+        mutation ($input: CategoryInput!) {
+            createCategory(input: $input) {
+                categoryId
+                categoryName
+                icon
+            }
+        }
+    `;
+
+    const MUTATION_UPDATE_CATEGORY = `
+        mutation ($id: ID!, $input: CategoryInput!) {
+            updateCategory(id: $id, input: $input) {
+                categoryId
+                categoryName
+                icon
+            }
+        }
+    `;
+
+    const MUTATION_DELETE_CATEGORY = `
+        mutation ($id: ID!) {
+            deleteCategory(id: $id)
+        }
+    `;
+
+    let catState = { keyword: '', page: 0, size: 5 };
+    let categoryModal;
+    let currentCatItems = [];
+
+    async function loadCategoriesPage() {
+        const $tbody = $('#catTableBody');
+        $tbody.html('<tr><td colspan="5" class="text-center text-muted py-3">Đang tải...</td></tr>');
+        try {
+            const data = await graphqlRequest(QUERY_CATEGORIES_PAGE, catState);
+            const pageData = data.categoriesPage;
+            currentCatItems = pageData.content || [];
+
+            if (currentCatItems.length === 0) {
+                $tbody.html('<tr><td colspan="5" class="text-center text-warning py-3">Không tìm thấy danh mục nào.</td></tr>');
+            } else {
+                const rows = currentCatItems.map(c => `
+                    <tr>
+                        <td>${c.categoryId}</td>
+                        <td class="text-center">${renderMediaThumb(c.icon, 'bi-tag', 46)}</td>
+                        <td class="fw-semibold">${escapeHtml(c.categoryName)}</td>
+                        <td class="text-center"><span class="badge bg-secondary">${c.productCount}</span></td>
+                        <td class="text-center">
+                            <button class="btn btn-warning btn-sm me-1" onclick="openEditCategory(${c.categoryId})">
+                                <i class="bi bi-pencil-square"></i> Sửa
+                            </button>
+                            <button class="btn btn-danger btn-sm" onclick="removeCategory(${c.categoryId})">
+                                <i class="bi bi-trash"></i> Xóa
+                            </button>
+                        </td>
+                    </tr>
+                `).join('');
+                $tbody.html(rows);
+            }
+
+            $('#catPageInfo').text(
+                `Tổng ${pageData.totalElements} danh mục | Trang ${pageData.totalPages === 0 ? 0 : pageData.page + 1}/${pageData.totalPages}`
+            );
+
+            renderPagination('#catPagination', pageData, (newPage) => {
+                catState.page = newPage;
+                loadCategoriesPage();
+            });
+        } catch (err) {
+            showAlert('#catAlert', 'danger', err.message);
+        }
+    }
+
+    function openCreateCategory() {
+        $('#categoryModalTitle').text('Thêm Category');
+        $('#formCatId').val('');
+        $('#formCatName').val('');
+        $('#formCatIcon').val('');
+        $('#formCatIconFile').val('');
+        categoryModal.show();
+    }
+
+    window.openEditCategory = function (id) {
+        const item = currentCatItems.find(c => String(c.categoryId) === String(id));
+        if (!item) return;
+        $('#categoryModalTitle').text('Cập nhật Category #' + id);
+        $('#formCatId').val(item.categoryId);
+        $('#formCatName').val(item.categoryName);
+        $('#formCatIcon').val(item.icon || '');
+        $('#formCatIconFile').val('');
+        categoryModal.show();
+    };
+
+    window.removeCategory = async function (id) {
+        if (!confirm('Xóa Category này sẽ xóa luôn các Product thuộc Category đó. Bạn chắc chắn muốn xóa?')) {
+            return;
+        }
+        try {
+            await graphqlRequest(MUTATION_DELETE_CATEGORY, { id: String(id) });
+            showAlert('#catAlert', 'success', 'Xóa danh mục thành công');
+            loadCategoriesPage();
+        } catch (err) {
+            showAlert('#catAlert', 'danger', err.message);
+        }
+    };
+
+    $(function () {
+        categoryModal = new bootstrap.Modal(document.getElementById('categoryModal'));
+        loadCategoriesPage();
+
+        $('#btnAddCategory').on('click', openCreateCategory);
+
+        $('#catSearchForm').on('submit', function (e) {
+            e.preventDefault();
+            catState.keyword = $('#catKeyword').val().trim();
+            catState.size = parseInt($('#catSize').val(), 10);
+            catState.page = 0;
+            loadCategoriesPage();
+        });
+
+        $('#catSize').on('change', function () {
+            catState.size = parseInt($(this).val(), 10);
+            catState.page = 0;
+            loadCategoriesPage();
+        });
+
+        $('#btnCatReset').on('click', function () {
+            $('#catKeyword').val('');
+            $('#catSize').val('5');
+            catState = { keyword: '', page: 0, size: 5 };
+            loadCategoriesPage();
+        });
+
+        $('#categoryForm').on('submit', async function (e) {
+            e.preventDefault();
+            try {
+                const id = $('#formCatId').val();
+                let iconValue = $('#formCatIcon').val().trim();
+                const fileInput = document.getElementById('formCatIconFile');
+                if (fileInput.files && fileInput.files.length > 0) {
+                    iconValue = await uploadFileAjax(fileInput.files[0]);
+                }
+
+                const input = {
+                    categoryName: $('#formCatName').val().trim(),
+                    icon: iconValue || null
+                };
+
+                if (id) {
+                    await graphqlRequest(MUTATION_UPDATE_CATEGORY, { id, input });
+                    showAlert('#catAlert', 'success', 'Cập nhật danh mục thành công');
+                } else {
+                    await graphqlRequest(MUTATION_CREATE_CATEGORY, { input });
+                    showAlert('#catAlert', 'success', 'Thêm danh mục thành công');
+                }
+
+                categoryModal.hide();
+                loadCategoriesPage();
+            } catch (err) {
+                showAlert('#catAlert', 'danger', err.message);
+            }
+        });
+    });
+</script>
+</th:block>
+</body>
+</html>
